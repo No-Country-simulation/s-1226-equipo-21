@@ -1,0 +1,31 @@
+"""Rutas y constantes del proyecto, definidas en un solo lugar."""
+
+from pathlib import Path
+
+# Raíz del repo: src/fraud_detection/config.py -> subir 2 niveles
+ROOT = Path(__file__).resolve().parents[2]
+
+# Capas de datos
+DATA_DIR = ROOT / "data"
+BRONZE_DIR = DATA_DIR / "bronze"
+SILVER_DIR = DATA_DIR / "silver"
+GOLD_DIR = DATA_DIR / "gold"
+
+REPORTS_DIR = ROOT / "reports"
+MODELS_DIR = ROOT / "models"
+
+# Archivos de cada capa
+BRONZE_CSV = BRONZE_DIR / "paysim.csv"
+SILVER_FILE = SILVER_DIR / "transactions.parquet"
+GOLD_FILE = GOLD_DIR / "features.parquet"
+PREDICTIONS_FILE = GOLD_DIR / "predictions.parquet"
+SILVER_REPORT = REPORTS_DIR / "silver_quality.json"
+
+# Fuente
+KAGGLE_DATASET = "ealaxi/paysim1"
+
+
+def ensure_dirs() -> None:
+    """Crea las carpetas de trabajo si no existen."""
+    for d in (BRONZE_DIR, SILVER_DIR, GOLD_DIR, REPORTS_DIR, MODELS_DIR):
+        d.mkdir(parents=True, exist_ok=True)

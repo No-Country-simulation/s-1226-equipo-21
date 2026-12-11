@@ -1,0 +1,30 @@
+# Entorno virtual
+.venv/
+
+# Datos: no se versionan (se regeneran con el pipeline)
+data/**
+!data/**/
+!data/**/.gitkeep
+
+# Artefactos pesados
+models/*.joblib
+reports/*.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Editor / SO
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Credenciales
+.env
+kaggle.json
