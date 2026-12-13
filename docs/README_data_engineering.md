@@ -16,9 +16,9 @@ pueda entender la base del proyecto, reproducirla en su computadora y saber qué
 | Arquitectura del pipeline (Bronze → Silver → Gold) | ✅ Definida |
 | Estructura del repositorio + entorno + `.gitignore` | ✅ Hecho y subido a `main` |
 | Estrategia de ramas (`main` / `develop` / `feature/*`) | ✅ Definida |
-| **Bronze**: descarga automática desde Kaggle | 🔄 En curso (rama `feature/bronze`) |
-| Silver: limpieza, validación y reporte de calidad | ⏳ Próximo |
-| Gold: features + split temporal | ⏳ Después del EDA |
+| **Bronze**: descarga automática desde Kaggle | ✅ Hecho |
+| **Silver**: tipos, validación, `tx_id`, Parquet y reporte de calidad | ✅ Hecho |
+| Gold: features + split temporal | ⏳ Próximo (después del EDA) |
 | Score: predicciones para el dashboard | ⏳ Cuando exista el modelo |
 
 ---
@@ -71,7 +71,7 @@ el simulador**, y que por eso **no deben usarse** estas 4 columnas para detectar
 `oldbalanceOrg`, `newbalanceOrig`, `oldbalanceDest`, `newbalanceDest`
 
 Si se usan sin pensarlo, el modelo puede mostrar un recall altísimo que **no es real** (*data leakage*).
-**Esto es una decisión del equipo** (ver sección 8), no la tomo sola desde Data Engineering.
+**Esto es una decisión del equipo** (ver sección 9), no la tomo sola desde Data Engineering.
 
 Ojo con los nombres: es `oldbalanceOrg` (sin "i") pero `newbalanceOrig` (con "i").
 
@@ -188,7 +188,7 @@ El `.gitignore` excluye `data/` (salvo los `.gitkeep`, que mantienen la estructu
 
 ---
 
-## 7. Etapa Bronze (en curso)
+## 7. Etapa Bronze
 
 Archivo: `src/fraud_detection/pipeline/bronze.py`
 
@@ -217,7 +217,42 @@ Si la descarga da error 401 o 403:
 
 ---
 
-## 8. Decisiones pendientes (necesito al equipo)
+## 8. Etapa Silver
+
+Archivos: `src/fraud_detection/schemas.py` y `src/fraud_detection/pipeline/silver.py`
+
+```powershell
+python -m fraud_detection.run_pipeline silver
+```
+
+**Regla de la capa:** los datos son los mismos que en Bronze. No se crean features, no se
+eliminan columnas y **no se borran filas**. Las anomalías se cuentan y se reportan.
+
+| Paso | Qué hace | Por qué |
+|---|---|---|
+| 1. Leer con tipos explícitos | `schemas.BRONZE_DTYPES` define el tipo de cada columna | Que nadie adivine: si el CSV cambia, falla acá y no en la notebook de otra persona |
+| 2. Validar con Pandera | 11 columnas exactas y en orden, sin nulos, `type` entre los 5 valores, flags en 0/1, montos y saldos no negativos | Es mejor frenar el pipeline que pasarle datos malos al equipo |
+| 3. Medir sin borrar | Cuenta `amount == 0`, duplicados, nulos, tasa de fraude y cuántos fraudes ve la regla | Decidir si una anomalía es error o señal es una decisión del equipo |
+| 4. Ordenar por `step` | Orden temporal; el orden original desempata dentro del mismo `step` | El `tx_id` tiene que ser el mismo si se vuelve a correr el pipeline |
+| 5. Crear `tx_id` | Entero desde 1, asignado **después** de ordenar | PaySim no trae ID y sin ID el dashboard no puede explicar *esa* alerta |
+| 6. Guardar en Parquet | Escritura atómica (`.tmp` y recién después `replace`), compresión zstd | Nunca queda un Parquet a medio escribir que parezca válido |
+| 7. Reporte de calidad | `reports/silver_quality.json` | Es el insumo para cerrar las decisiones de la sección 9 |
+
+**Salidas:**
+
+| Archivo | Contenido | Para quién |
+|---|---|---|
+| `data/silver/transactions.parquet` | `tx_id` + las 11 columnas originales, tipadas y ordenadas por `step` | Data Analysts (EDA) y Gold |
+| `reports/silver_quality.json` | Filas leídas y escritas, nulos, duplicados, % de fraude, desglose de transacciones y fraude **por tipo**, las filas con `amount == 0` miradas de cerca, y cuántos fraudes detecta y cuántos se le escapan a la regla | Todo el equipo |
+
+**Tests:** `tests/test_silver.py` corre con un CSV de juguete, así que no necesita el dataset
+de Kaggle. Verifica que la validación rechace un tipo desconocido o un monto negativo, que el
+reporte cuente bien las anomalías, que `tx_id` se asigne después de ordenar y sea reproducible,
+y que no se pierda ni se agregue ninguna fila.
+
+---
+
+## 9. Decisiones pendientes (necesito al equipo)
 
 | # | Tema | Con quién | Por qué importa |
 |---|---|---|---|
@@ -231,7 +266,7 @@ Las decisiones que se tomen se registran en [`docs/decisiones.md`](decisiones.md
 
 ---
 
-## 9. Contrato de datos entre roles
+## 10. Contrato de datos entre roles
 
 Para que cada uno pueda trabajar sin esperar al otro, acordamos **qué archivo entrega cada rol**:
 
@@ -259,7 +294,7 @@ con `tx_id`, `score`, `category`, `top_factor`, `top_factor_text`.
 
 ---
 
-## 10. Flujo de trabajo con Git
+## 11. Flujo de trabajo con Git
 
 ```
 main        ← versión estable (solo entra por Pull Request)
@@ -283,11 +318,11 @@ ni `kaggle.json`.
 
 ---
 
-## 11. Próximos pasos
+## 12. Próximos pasos
 
-1. Terminar y verificar **Bronze** (descarga + idempotencia) → PR a `develop`.
-2. **Silver:** tipos explícitos, validación con Pandera, `tx_id`, orden por `step` y
-   `reports/silver_quality.json` (filas, nulos, `amount == 0`, duplicados, % de fraude).
-3. Completar `docs/data_dictionary.md` con las 11 columnas.
-4. Con los resultados de Silver, cerrar las decisiones pendientes de la sección 8.
-5. **Gold**, después del EDA de los Data Analysts.
+1. Correr Silver sobre el dataset completo y revisar `reports/silver_quality.json`.
+2. Llevar esos números al equipo para cerrar las decisiones de la sección 9
+   (`amount == 0`, columnas de saldo, qué tipos de transacción entran al modelo).
+3. Esperar el EDA de los Data Analysts para definir las features.
+4. **Gold**: features acordadas + columna `split` por rangos de `step`.
+5. **Score**: cuando los Data Scientists entreguen modelo, umbrales y SHAP.
