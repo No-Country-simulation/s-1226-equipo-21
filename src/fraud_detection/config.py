@@ -20,6 +20,13 @@ SILVER_FILE = SILVER_DIR / "transactions.parquet"
 GOLD_FILE = GOLD_DIR / "features.parquet"
 PREDICTIONS_FILE = GOLD_DIR / "predictions.parquet"
 SILVER_REPORT = REPORTS_DIR / "silver_quality.json"
+GOLD_REPORT = REPORTS_DIR / "gold_report.json"
+
+# Split temporal de Gold: fracción de FILAS (no de steps) para train y valid;
+# el resto va a test. Se corta por volumen porque la tasa de fraude por step
+# no es estable (ver EDA: notebooks/01_eda_silver.ipynb).
+SPLIT_TRAIN_FRAC = 0.70
+SPLIT_VALID_FRAC = 0.15
 
 # Fuente
 KAGGLE_DATASET = "ealaxi/paysim1"

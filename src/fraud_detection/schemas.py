@@ -52,3 +52,79 @@ silver_schema = pa.DataFrameSchema(
     ordered=True,  # y en el orden esperado
     name="silver_transactions",
 )
+
+
+# ---------------------------------------------------------------------------
+# Gold
+# ---------------------------------------------------------------------------
+
+# Tipos donde está el 100% del fraude (silver_quality.json + EDA). Gold solo
+# conserva estos; el resto se aprueba por regla de negocio fuera del modelo.
+GOLD_TRANSACTION_TYPES = ["CASH_OUT", "TRANSFER"]
+
+SPLITS = ["train", "valid", "test"]
+
+# Conjuntos de features. Los Data Scientists entrenan con uno u otro y comparan.
+# Ninguno usa saldos POSTERIORES a la transacción (newbalance*), que ni siquiera
+# se copian a Gold. El conjunto "con_saldos_previos" usa oldbalanceOrg y
+# oldbalanceDest, que la descripción oficial de PaySim también advierte no usar:
+# por eso es un conjunto aparte (decisión #2 en docs/decisiones.md).
+FEATURE_SETS: dict[str, list[str]] = {
+    "sin_saldos": [
+        "amount",
+        "is_transfer",
+        "hour_of_day",
+        "dest_prev_tx",
+        "dest_is_new",
+    ],
+    "con_saldos_previos": [
+        "amount",
+        "is_transfer",
+        "hour_of_day",
+        "dest_prev_tx",
+        "dest_is_new",
+        "oldbalanceOrg",
+        "oldbalanceDest",
+        "ratio_amount_oldOrg",
+        "is_emptying_account",
+        "orig_balance_zero",
+        "dest_balance_zero",
+    ],
+}
+
+# Columnas que NO son features: identificación, split, línea de base y target.
+GOLD_META_COLUMNS = ["tx_id", "step", "split"]
+GOLD_BASELINE_COLUMN = "isFlaggedFraud"  # la regla actual; solo para comparar
+GOLD_TARGET = "isFraud"
+
+GOLD_COLUMNS = [
+    *GOLD_META_COLUMNS,
+    *FEATURE_SETS["con_saldos_previos"],
+    GOLD_BASELINE_COLUMN,
+    GOLD_TARGET,
+]
+
+gold_schema = pa.DataFrameSchema(
+    {
+        "tx_id": pa.Column(pl.Int64, unique=True, nullable=False),
+        "step": pa.Column(pl.Int32, pa.Check.ge(1), nullable=False),
+        "split": pa.Column(pl.String, pa.Check.isin(SPLITS), nullable=False),
+        "amount": pa.Column(pl.Float64, pa.Check.gt(0), nullable=False),
+        "is_transfer": pa.Column(pl.Int8, pa.Check.isin([0, 1]), nullable=False),
+        "hour_of_day": pa.Column(pl.Int8, pa.Check.in_range(0, 23), nullable=False),
+        "dest_prev_tx": pa.Column(pl.Int32, pa.Check.ge(0), nullable=False),
+        "dest_is_new": pa.Column(pl.Int8, pa.Check.isin([0, 1]), nullable=False),
+        "oldbalanceOrg": pa.Column(pl.Float64, pa.Check.ge(0), nullable=False),
+        "oldbalanceDest": pa.Column(pl.Float64, pa.Check.ge(0), nullable=False),
+        # nulo cuando oldbalanceOrg == 0 (no se puede dividir); ver orig_balance_zero
+        "ratio_amount_oldOrg": pa.Column(pl.Float64, pa.Check.gt(0), nullable=True),
+        "is_emptying_account": pa.Column(pl.Int8, pa.Check.isin([0, 1]), nullable=False),
+        "orig_balance_zero": pa.Column(pl.Int8, pa.Check.isin([0, 1]), nullable=False),
+        "dest_balance_zero": pa.Column(pl.Int8, pa.Check.isin([0, 1]), nullable=False),
+        "isFlaggedFraud": pa.Column(pl.Int8, pa.Check.isin([0, 1]), nullable=False),
+        "isFraud": pa.Column(pl.Int8, pa.Check.isin([0, 1]), nullable=False),
+    },
+    strict=True,
+    ordered=True,
+    name="gold_features",
+)
