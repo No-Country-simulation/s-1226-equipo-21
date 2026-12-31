@@ -44,6 +44,7 @@ ruff check .                                    # linter
 │   ├── config.py          # rutas y constantes
 │   ├── schemas.py         # validaciones Pandera
 │   ├── run_pipeline.py    # punto de entrada
+│   ├── evaluation.py      # ventanas de tiempo, umbrales y métricas para evaluar
 │   └── pipeline/          # bronze, silver, gold, score
 ├── tests/                 # tests automáticos
 ├── data/                  # bronze / silver / gold (no versionado)
@@ -58,3 +59,4 @@ ruff check .                                    # linter
 
 - [Diccionario de datos](docs/data_dictionary.md)
 - [Decisiones y supuestos](docs/decisiones.md)
+- [Evaluación: el split temporal y cómo medir el modelo](docs/evaluacion_split.md)

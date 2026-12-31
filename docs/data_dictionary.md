@@ -59,4 +59,7 @@ Ninguna columna posterior a la transacción (`newbalanceOrig`, `newbalanceDest`)
 ⚠️ = usa saldos previos, alcanzados por la advertencia de PaySim (decisiones #2 y #11).
 
 Las listas exactas de features están en `FEATURE_SETS` (`src/fraud_detection/schemas.py`).
-El resumen por split (filas, fraudes, tasa, rango de steps) queda en `reports/gold_report.json`.
+El resumen por split (filas, fraudes, tasa, rango de steps, filas y fraudes por step) queda en
+`reports/gold_report.json`, junto con `comparacion_tasas`: la razón entre las tasas de fraude de
+los splits y un aviso si difieren demasiado. Cómo leerlo y cómo evaluar el modelo:
+[`evaluacion_split.md`](evaluacion_split.md).

@@ -34,6 +34,7 @@ from fraud_detection.config import (
     GOLD_FILE,
     GOLD_REPORT,
     SILVER_FILE,
+    SPLIT_RATE_WARN_RATIO,
     SPLIT_TRAIN_FRAC,
     SPLIT_VALID_FRAC,
 )
@@ -184,6 +185,7 @@ def resumen_splits(df: pl.DataFrame) -> dict:
             pl.col(GOLD_TARGET).sum().alias("fraudes"),
             pl.col("step").min().alias("step_min"),
             pl.col("step").max().alias("step_max"),
+            pl.col("step").n_unique().alias("steps"),
             pl.col(GOLD_BASELINE_COLUMN).sum().alias("marcadas_por_la_regla"),
         )
         .to_dicts()
@@ -200,9 +202,58 @@ def resumen_splits(df: pl.DataFrame) -> dict:
             "fraudes": int(f["fraudes"]),
             "tasa_fraude_pct": round(100 * int(f["fraudes"]) / int(f["filas"]), 4),
             "rango_step": [int(f["step_min"]), int(f["step_max"])],
+            # Volumen y fraude por hora: muestran POR QUÉ cambia la tasa entre splits.
+            "steps": int(f["steps"]),
+            "filas_por_step": round(int(f["filas"]) / int(f["steps"]), 1),
+            "fraudes_por_step": round(int(f["fraudes"]) / int(f["steps"]), 2),
             "marcadas_por_la_regla": int(f["marcadas_por_la_regla"]),
         }
     return resumen
+
+
+def comparar_tasas(splits: dict, umbral: float = SPLIT_RATE_WARN_RATIO) -> dict:
+    """Compara la tasa de fraude entre splits y avisa si difieren demasiado.
+
+    Entra el resultado de `resumen_splits`. La precisión y el PR-AUC dependen de
+    la tasa de fraude: el mismo modelo, con el mismo umbral, da valores distintos
+    en dos splits con tasas distintas. Si la razón entre la tasa más alta y la
+    más baja llega a `umbral`, esas métricas no se pueden comparar entre splits
+    (ver docs/evaluacion_split.md).
+    """
+    tasas = {
+        nombre: s["fraudes"] / s["filas"]
+        for nombre, s in splits.items()
+        if s.get("filas", 0) > 0 and s.get("fraudes", 0) > 0
+    }
+    sin_fraude = [
+        nombre for nombre, s in splits.items() if s.get("filas", 0) > 0 and s["fraudes"] == 0
+    ]
+
+    base = tasas.get("train")
+    razon_vs_train = (
+        {nombre: round(t / base, 2) for nombre, t in tasas.items() if nombre != "train"}
+        if base
+        else {}
+    )
+
+    comparacion = {
+        "razon_vs_train": razon_vs_train,
+        "razon_max_min": None,
+        "split_tasa_max": None,
+        "split_tasa_min": None,
+        "splits_sin_fraude": sin_fraude,
+        "umbral_aviso": umbral,
+    }
+    if len(tasas) >= 2:
+        alto = max(tasas, key=tasas.get)
+        bajo = min(tasas, key=tasas.get)
+        comparacion["razon_max_min"] = round(tasas[alto] / tasas[bajo], 2)
+        comparacion["split_tasa_max"] = alto
+        comparacion["split_tasa_min"] = bajo
+
+    razon = comparacion["razon_max_min"]
+    comparacion["aviso"] = bool(sin_fraude) or (razon is not None and razon >= umbral)
+    return comparacion
 
 
 def _escribir_parquet(df: pl.DataFrame, destino=GOLD_FILE) -> None:
@@ -238,12 +289,15 @@ def run() -> None:
     print("[gold] 7/7 escribiendo Parquet y reporte...")
     _escribir_parquet(df)
 
+    splits = resumen_splits(df)
+    comparacion = comparar_tasas(splits)
     reporte = {
         **conteos,
         "tipos_incluidos": GOLD_TRANSACTION_TYPES,
         "fraudes_en_gold": int(df[GOLD_TARGET].sum()),
         "split_fracciones": {"train": SPLIT_TRAIN_FRAC, "valid": SPLIT_VALID_FRAC},
-        "splits": resumen_splits(df),
+        "splits": splits,
+        "comparacion_tasas": comparacion,
         "feature_sets": FEATURE_SETS,
         "columna_linea_de_base": GOLD_BASELINE_COLUMN,
         "target": GOLD_TARGET,
@@ -268,6 +322,19 @@ def run() -> None:
             )
         else:
             print(f"[gold]   {nombre:5}: VACÍO")
+    if comparacion["aviso"]:
+        if comparacion["razon_max_min"] is not None:
+            print(
+                f"[gold] AVISO: la tasa de fraude de {comparacion['split_tasa_max']} es "
+                f"{comparacion['razon_max_min']} veces la de {comparacion['split_tasa_min']} "
+                f"(umbral {comparacion['umbral_aviso']})."
+            )
+        for nombre in comparacion["splits_sin_fraude"]:
+            print(f"[gold] AVISO: el split {nombre} no tiene ningún fraude.")
+        print(
+            "[gold]        No comparar precisión ni PR-AUC entre splits. "
+            "Ver docs/evaluacion_split.md"
+        )
     print(f"[gold] Reporte: {GOLD_REPORT}")
 
 

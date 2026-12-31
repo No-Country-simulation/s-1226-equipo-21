@@ -122,3 +122,54 @@ def test_rechaza_un_gold_que_no_cumple_el_contrato():
     malo = _gold().with_columns(pl.lit("otro").alias("split"))
     with pytest.raises(ValueError):
         gold.validar(malo)
+
+
+def test_el_resumen_trae_volumen_y_fraude_por_step():
+    resumen = gold.resumen_splits(_gold())
+    for nombre, s in resumen.items():
+        lo, hi = s["rango_step"]
+        assert 1 <= s["steps"] <= hi - lo + 1, nombre
+        assert s["filas_por_step"] == pytest.approx(s["filas"] / s["steps"], abs=0.05)
+        assert s["fraudes_por_step"] == pytest.approx(s["fraudes"] / s["steps"], abs=0.005)
+
+
+# Conteos reales de Gold sobre PaySim completo (corrida del 30/12/2026).
+SPLITS_REALES = {
+    "train": {"filas": 1951892, "fraudes": 3640},
+    "valid": {"filas": 410437, "fraudes": 560},
+    "test": {"filas": 408064, "fraudes": 3997},
+}
+
+
+def test_comparar_tasas_avisa_cuando_los_splits_difieren():
+    c = gold.comparar_tasas(SPLITS_REALES)
+    assert c["razon_vs_train"] == {"valid": 0.73, "test": 5.25}
+    assert c["razon_max_min"] == 7.18
+    assert c["split_tasa_max"] == "test"
+    assert c["split_tasa_min"] == "valid"
+    assert c["aviso"] is True
+
+
+def test_comparar_tasas_no_avisa_con_tasas_parecidas():
+    parejos = {
+        "train": {"filas": 7000, "fraudes": 21},
+        "valid": {"filas": 1500, "fraudes": 5},
+        "test": {"filas": 1500, "fraudes": 4},
+    }
+    c = gold.comparar_tasas(parejos)
+    assert c["razon_max_min"] < c["umbral_aviso"]
+    assert c["splits_sin_fraude"] == []
+    assert c["aviso"] is False
+
+
+def test_comparar_tasas_avisa_si_un_split_no_tiene_fraude():
+    c = gold.comparar_tasas(
+        {
+            "train": {"filas": 100, "fraudes": 2},
+            "valid": {"filas": 50, "fraudes": 0},
+            "test": {"filas": 0, "fraudes": 0},  # split vacío: no cuenta
+        }
+    )
+    assert c["splits_sin_fraude"] == ["valid"]
+    assert c["razon_max_min"] is None
+    assert c["aviso"] is True

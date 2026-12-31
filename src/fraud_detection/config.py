@@ -28,6 +28,11 @@ GOLD_REPORT = REPORTS_DIR / "gold_report.json"
 SPLIT_TRAIN_FRAC = 0.70
 SPLIT_VALID_FRAC = 0.15
 
+# Aviso de Gold: si la tasa de fraude de un split es al menos este múltiplo de
+# la de otro, el reporte lo marca. Con tasas tan distintas, la precisión y el
+# PR-AUC no se pueden comparar entre splits (ver docs/evaluacion_split.md).
+SPLIT_RATE_WARN_RATIO = 2.0
+
 # Fuente
 KAGGLE_DATASET = "ealaxi/paysim1"
 
