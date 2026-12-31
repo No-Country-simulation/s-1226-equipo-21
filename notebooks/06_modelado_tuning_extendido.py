@@ -1,6 +1,8 @@
 import sys, time, numpy as np, polars as pl
 from joblib import Parallel, delayed
-from tuning_hiperparametros import FEATURES, FOLDS, un_fold, evaluar
+import importlib
+_t = importlib.import_module("05_modelado_tuning")
+FEATURES, FOLDS, un_fold, evaluar = _t.FEATURES, _t.FOLDS, _t.un_fold, _t.evaluar
 conj = "saldos_previos_sin_vaciado"; cols = FEATURES[conj]
 g = pl.read_parquet("data/gold/features.parquet")
 d = {s: g.filter(pl.col("split") == s) for s in ["train", "valid", "test"]}

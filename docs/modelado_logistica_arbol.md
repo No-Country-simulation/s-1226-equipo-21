@@ -22,16 +22,16 @@ Este informe cubre **solo el modelado**: cómo se planteó, qué se entrenó y e
 ## 3. Qué se hizo en el modelado, de principio a fin
 
 1. **Planteo del enfoque.** Se propuso entrenar dos modelos en paralelo con el mismo split y la misma evaluación, comparar tres variantes de saldos (todas las columnas, ninguna, solo las previas) y elegir el modelo final con criterios definidos de antemano. La dupla decidió trabajar con **regresión logística y árbol de decisión**.
-2. **Datos de modelado.** Se generó Gold con los datos reales (rama `feature/gold`, commit `4e86e6d`) y se verificó el contrato: columnas, cantidad de filas y fraudes, y el split por tiempo (sección 4).
+2. **Datos de modelado.** Se generó Gold con los datos reales (rama `feature/gold`, commit `4e86e6d`; después se fusionó en `main` y, según `docs/evaluacion_split.md`, `features.parquet` no cambió) y se verificó el contrato: columnas, cantidad de filas y fraudes, y el split por tiempo (sección 4).
 3. **Diseño de la evaluación.** Se fijaron reglas para no filtrar información (todo se ajusta con train, el umbral se elige en valid y test se mira una vez) y métricas adecuadas al desbalance: AUC-PR, recall, precisión y recall@top1 % (sección 5).
 4. **Preprocesamiento a medida de cada modelo.** Para la logística: imputación de nulos, `log1p` y escalado en variables asimétricas, hora en seno y coseno. Para el árbol: solo imputación.
-5. **Entrenamiento y comparación con hiperparámetros iniciales.** Dos modelos por tres conjuntos de features (`comparacion_modelos.py`), medidos en valid y test, más la línea de base de la regla del simulador (sección 6).
+5. **Entrenamiento y comparación con hiperparámetros iniciales.** Dos modelos por tres conjuntos de features (`notebooks/03_modelado_comparacion.py`), medidos en valid y test, más la línea de base de la regla del simulador (sección 6).
 6. **Control del resultado perfecto.** Con `con_saldos_previos` el AUC-PR dio 1,00. Se investigó la causa (señal de cuenta vaciada) y se agregó la variante de control `saldos_previos_sin_vaciado` (hallazgo 7.1).
-7. **Análisis de errores del árbol inicial.** Se estudió qué fraudes pierde y qué falsas alarmas genera (`analisis_errores.py`). Con eso se corrigió la conclusión del paso anterior: la variante de control es parcial (hallazgo 7.3).
-8. **Ajuste de hiperparámetros.** Búsqueda con validación cruzada temporal dentro de train, sin usar valid ni test para elegir (`tuning_hiperparametros.py` y `tuning_extendido.py`, sección 5). El árbol mejora mucho; la logística, poco (hallazgo 7.4).
+7. **Análisis de errores del árbol inicial.** Se estudió qué fraudes pierde y qué falsas alarmas genera (`notebooks/04_modelado_errores.py`). Con eso se corrigió la conclusión del paso anterior: la variante de control es parcial (hallazgo 7.3).
+8. **Ajuste de hiperparámetros.** Búsqueda con validación cruzada temporal dentro de train, sin usar valid ni test para elegir (`notebooks/05_modelado_tuning.py` y `notebooks/06_modelado_tuning_extendido.py`, sección 5). El árbol mejora mucho; la logística, poco (hallazgo 7.4).
 9. **Documentación.** Se dejaron los resultados, los hallazgos y las decisiones abiertas con una propuesta para cada una (secciones 7 y 8).
 
-**Qué no se hizo todavía:** agregar features nuevas, comparar con boosting, guardar los archivos del contrato (`model.joblib`, `feature_list.json`, `thresholds.json`, `metrics.json`) y subir el código al repositorio. Los resultados salen de una corrida en una copia de trabajo aparte, sin modificar el repositorio del equipo.
+**Qué no se hizo todavía:** agregar features nuevas, comparar con boosting, guardar los archivos del contrato (`model.joblib`, `feature_list.json`, `thresholds.json`, `metrics.json`). Los resultados salen de una corrida en una copia de trabajo aparte, sobre el Gold del commit `4e86e6d`.
 
 ## 4. Datos de entrada: Gold
 
@@ -143,17 +143,21 @@ Con el umbral de valid (0,9918): 1.782 aciertos (TP), 2.215 fraudes perdidos (FN
 2. **¿Se revisa el corte del split?** Propuesta: pedir a ingeniería una tabla de filas, fraudes y tasa por split para cortes alternativos (por ejemplo, un valid más grande o más cercano a test). El corte actual figura como "propuesta, a confirmar por Data Science" en `docs/decisiones.md`.
 3. **¿Qué métrica define "recall > 70 %"?** Propuesta: fijar si se mide con el umbral elegido en valid o con un presupuesto de revisión (recall@top1 %), porque dan resultados distintos (en valid, 67,7 % contra 84,8 %).
 4. **Comparación con la dupla de boosting:** acordar mismos conjuntos de features (incluida la variante sin vaciado), mismo split y mismas métricas. Con boosting conviene limitar las iteraciones y ajustar con validación cruzada temporal, como acá, porque valid tiene solo 560 fraudes y es fácil sobreajustarlo.
+5. **Criterio para elegir el umbral (decisión 15 del repo).** Ingeniería propone elegir modelo y umbrales por recall a tasa fija de falsos positivos, con ventanas de tiempo crecientes dentro de train y valid (`fraud_detection.evaluation`), porque la precisión y el AUC-PR no se pueden comparar entre splits. Este informe eligió el umbral por F1 en valid. Propuesta: volver a evaluar el modelo final con ese criterio y comparar. Todavía no se hizo.
+6. **Regla de vaciado como línea de base (decisión 16).** Coincide con el hallazgo 7.1: `is_emptying_account` detecta 8.018 de los 8.197 fraudes sin falsos positivos. Propuesta: incluirla en la tabla de resultados como referencia, junto a `isFlaggedFraud`.
+7. **Features de actividad reciente del destino (decisión 17).** Ingeniería las probó y no las agregó a Gold: en validación mejoran entre 2 y 3 puntos, pero en test el AUC-PR del árbol baja de 0,56 a 0,29 (`docs/features_destino.md`). Propuesta: no volver a pedirlas; si se prueban otras, medir antes su estabilidad entre splits (decisión 18).
 
 ## 9. Próximos pasos
 
 - [x] Ajustar hiperparámetros con validación cruzada temporal dentro de train (hecho, con grillas acotadas).
-- [ ] Agregar features del destino calculadas solo con el pasado: orígenes distintos que le enviaron antes, dinero acumulado recibido, tiempo desde su última transacción, `amount / oldbalanceDest`. Una feature de diferencia entre monto y saldo ayudaría a la logística.
+- [x] Features de actividad reciente y dinero acumulado del destino, con el tiempo desde su última transacción: las probó ingeniería (decisión 17) y se descartaron por inestabilidad entre períodos. Pendientes de evaluar: features del origen (necesitan `nameOrig` antes de que Gold lo descarte) y `amount / oldbalanceDest`, midiendo siempre su estabilidad entre splits. Una feature de diferencia entre monto y saldo de origen ayudaría a la logística, pero reintroduciría la señal de vaciado.
 - [ ] Repetir el ajuste con otras semillas para medir cuánto varía el resultado.
 - [ ] Probar submuestreo o SMOTE (ajustado solo con train) y calibrar los scores.
 - [ ] Definir dos umbrales con significado de negocio para las tres zonas (aprobada, revisión manual, bloqueada).
 - [ ] Preparar la explicabilidad por alerta (`top_factor`, `top_factor_text`), que pide el contrato del dashboard. Un árbol de 16 niveles es difícil de explicar: evaluar si conviene uno más chico.
 - [ ] Guardar los entregables del contrato: `model.joblib`, `feature_list.json`, `thresholds.json`, `metrics.json`.
-- [ ] Subir el informe y los scripts al repositorio mediante pull request, después de acordar las decisiones abiertas.
+- [x] Subir el informe y los scripts a la rama `feature/modelado-logistica-arbol`.
+- [ ] Abrir el pull request, después de acordar las decisiones abiertas y a qué rama va (`main` o `develop`).
 
 ## 10. Cómo reproducir
 
@@ -161,16 +165,16 @@ Con el entorno virtual activo y desde la raíz del repo:
 
 ```
 git fetch origin
-git switch feature/gold
+git switch feature/modelado-logistica-arbol   # parte de main, donde Gold ya está fusionado
 python -m fraud_detection.run_pipeline bronze silver gold
-python comparacion_modelos.py
-python analisis_errores.py
-python tuning_hiperparametros.py saldos_previos_sin_vaciado arbol
+python notebooks/03_modelado_comparacion.py
+python notebooks/04_modelado_errores.py
+python notebooks/05_modelado_tuning.py saldos_previos_sin_vaciado arbol
 ```
 
-- `comparacion_modelos.py` entrena los dos modelos con los tres conjuntos de features y hiperparámetros iniciales, e imprime y guarda la tabla de resultados. Tarda unos 30 segundos.
-- `analisis_errores.py` hace el análisis de la sección 7.3 y guarda los fraudes perdidos y las 500 falsas alarmas con más score en `errores_test.csv`.
-- `tuning_hiperparametros.py` hace el ajuste de la sección 5. Acepta como argumentos un conjunto de features y un modelo (`arbol` o `logistica`); sin argumentos corre todo, y tarda varios minutos. `tuning_extendido.py` repite la búsqueda con las profundidades 16 y 20.
+- `notebooks/03_modelado_comparacion.py` entrena los dos modelos con los tres conjuntos de features y hiperparámetros iniciales, e imprime y guarda la tabla de resultados. Tarda unos 30 segundos. Los scripts guardan sus CSV en la carpeta desde donde se ejecutan (la raíz del repo) y esos archivos no se versionan.
+- `notebooks/04_modelado_errores.py` hace el análisis de la sección 7.3 y guarda los fraudes perdidos y las 500 falsas alarmas con más score en `errores_test.csv`.
+- `notebooks/05_modelado_tuning.py` hace el ajuste de la sección 5. Acepta como argumentos un conjunto de features y un modelo (`arbol` o `logistica`); sin argumentos corre todo, y tarda varios minutos. `notebooks/06_modelado_tuning_extendido.py` repite la búsqueda con las profundidades 16 y 20.
 
 ## 11. Limitaciones
 
