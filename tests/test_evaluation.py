@@ -111,3 +111,42 @@ def test_la_precision_cambia_con_la_tasa_de_fraude_aunque_el_modelo_sea_el_mismo
     assert valid == pytest.approx(0.522, abs=0.001)
     assert test == pytest.approx(0.888, abs=0.001)
     assert evaluation.precision_esperada(0.0, 0.0, 0.01) is None
+
+
+def test_psi_es_cero_si_las_distribuciones_son_iguales():
+    valores = list(range(100))
+    assert evaluation.psi(valores, valores) == pytest.approx(0.0)
+    assert evaluation.psi(valores, valores * 3) == pytest.approx(0.0)
+
+
+def test_psi_crece_cuando_la_distribucion_se_corre():
+    referencia = list(range(100))
+    poco = evaluation.psi(referencia, [v + 5 for v in referencia])
+    mucho = evaluation.psi(referencia, [v + 60 for v in referencia])
+    assert 0 < poco < 0.25 < mucho
+
+
+def test_psi_cuenta_el_cambio_en_la_proporcion_de_nulos():
+    referencia = [1.0, 2.0, 3.0, 4.0] * 25
+    con_nulos = [1.0, 2.0, 3.0, 4.0] * 15 + [None] * 40
+    assert evaluation.psi(referencia, con_nulos) > 0.25
+
+
+def test_psi_funciona_con_variables_binarias():
+    assert evaluation.psi([0, 1] * 50, [0, 1] * 20) == pytest.approx(0.0)
+    assert evaluation.psi([0] * 90 + [1] * 10, [0] * 50 + [1] * 50) > 0.25
+
+
+def test_estabilidad_features_marca_solo_la_que_cambia():
+    df = pl.DataFrame(
+        {
+            "split": ["train"] * 100 + ["valid"] * 100 + ["test"] * 100,
+            "estable": list(range(100)) * 3,
+            "cambia": list(range(100)) + list(range(100)) + [v + 80 for v in range(100)],
+        }
+    )
+    r = evaluation.estabilidad_features(df, ["estable", "cambia"])
+    assert r["inestables"] == ["cambia"]
+    assert r["psi_vs_train"]["estable"] == {"valid": 0.0, "test": 0.0}
+    assert r["psi_vs_train"]["cambia"]["valid"] == 0.0
+    assert r["psi_vs_train"]["cambia"]["test"] >= r["umbral_aviso"]

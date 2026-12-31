@@ -12,12 +12,16 @@ herramientas que sí se pueden comparar:
     - metricas_a_umbral: recall, falsos positivos, alertas y precisión, siempre
       junto a la tasa de fraude del conjunto donde se midieron.
     - precision_esperada: qué precisión corresponde a otra tasa de fraude.
+    - psi / estabilidad_features: cuánto cambia una variable entre train y los
+      otros splits, sin usar la etiqueta.
 
 Convenciones:
     - Una transacción es ALERTA si `score > umbral` (mayor estricto).
     - Todas las tasas son fracciones entre 0 y 1 (0.002 = 0,2%).
     - `y` y `score` pueden ser Series de Polars, listas o arrays de NumPy.
 """
+
+import math
 
 import polars as pl
 
@@ -184,3 +188,58 @@ def precision_esperada(recall: float, fpr: float, tasa_fraude: float) -> float |
     verdaderos = recall * tasa_fraude
     falsos = fpr * (1 - tasa_fraude)
     return verdaderos / (verdaderos + falsos) if verdaderos + falsos else None
+
+
+def psi(referencia, otro, bins: int = 10) -> float:
+    """Cuánto cambia la distribución de una variable entre dos conjuntos (PSI).
+
+    Population Stability Index: 0 si las dos distribuciones son iguales, y crece
+    cuanto más distintas son. Como guía habitual: menos de 0.10 es estable, entre
+    0.10 y 0.25 hay un cambio moderado y más de 0.25 un cambio fuerte.
+
+    No usa la etiqueta de fraude, así que se puede calcular también sobre test.
+    Los cortes son los deciles de `referencia`; los nulos cuentan como un grupo
+    aparte, porque que cambie la proporción de nulos también es un cambio.
+    """
+    a = pl.Series("x", referencia).cast(pl.Float64)
+    b = pl.Series("x", otro).cast(pl.Float64)
+    if a.len() == 0 or b.len() == 0:
+        raise ValueError("No hay datos para comparar.")
+    validos = a.drop_nulls()
+    cortes = sorted({validos.quantile(i / bins, interpolation="linear") for i in range(1, bins)})
+    cortes = pl.Series("cortes", cortes, dtype=pl.Float64)
+
+    def proporciones(s: pl.Series) -> list[float]:
+        grupo = cortes.search_sorted(s.drop_nulls(), side="right")
+        conteos = [0] * (cortes.len() + 2)  # el último grupo es el de los nulos
+        for fila in grupo.value_counts().iter_rows():
+            conteos[fila[0]] = fila[1]
+        conteos[-1] = s.null_count()
+        return [max(c / s.len(), 1e-6) for c in conteos]
+
+    return sum(
+        (q - p) * math.log(q / p) for p, q in zip(proporciones(a), proporciones(b), strict=True)
+    )
+
+
+def estabilidad_features(df: pl.DataFrame, columnas: list[str], umbral: float = 0.25) -> dict:
+    """PSI de cada columna en valid y en test, tomando train como referencia.
+
+    Una variable que cambia mucho entre train y test puede mejorar el resultado
+    en validación y empeorarlo en test (ver docs/features_destino.md). Devuelve
+    el PSI por columna y la lista de las que llegan a `umbral` en algún split.
+    """
+    partes = {nombre: df.filter(pl.col("split") == nombre) for nombre in ("train", "valid", "test")}
+    if partes["train"].height == 0:
+        raise ValueError("No hay filas de train para usar como referencia.")
+    por_columna = {}
+    for columna in columnas:
+        por_columna[columna] = {
+            nombre: round(psi(partes["train"][columna], partes[nombre][columna]), 4)
+            for nombre in ("valid", "test")
+            if partes[nombre].height > 0
+        }
+    inestables = [
+        c for c, valores in por_columna.items() if any(v >= umbral for v in valores.values())
+    ]
+    return {"umbral_aviso": umbral, "psi_vs_train": por_columna, "inestables": inestables}

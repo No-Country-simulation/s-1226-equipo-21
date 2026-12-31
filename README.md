@@ -60,3 +60,4 @@ ruff check .                                    # linter
 - [Diccionario de datos](docs/data_dictionary.md)
 - [Decisiones y supuestos](docs/decisiones.md)
 - [Evaluación: el split temporal y cómo medir el modelo](docs/evaluacion_split.md)
+- [Variables de actividad del destino: qué aportan](docs/features_destino.md)

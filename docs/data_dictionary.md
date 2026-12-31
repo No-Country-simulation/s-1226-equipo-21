@@ -63,3 +63,6 @@ El resumen por split (filas, fraudes, tasa, rango de steps, filas y fraudes por 
 `reports/gold_report.json`, junto con `comparacion_tasas`: la razón entre las tasas de fraude de
 los splits y un aviso si difieren demasiado. Cómo leerlo y cómo evaluar el modelo:
 [`evaluacion_split.md`](evaluacion_split.md).
+
+El reporte también trae `estabilidad_features`: el PSI de cada feature en valid y en test contra
+train, y la lista de las que cambian demasiado. Para qué sirve: [`features_destino.md`](features_destino.md).

@@ -33,6 +33,10 @@ SPLIT_VALID_FRAC = 0.15
 # PR-AUC no se pueden comparar entre splits (ver docs/evaluacion_split.md).
 SPLIT_RATE_WARN_RATIO = 2.0
 
+# Aviso de Gold: una feature cuyo PSI contra train llega a este valor en valid o
+# en test cambió mucho de distribución (ver docs/features_destino.md).
+FEATURE_PSI_WARN = 0.25
+
 # Fuente
 KAGGLE_DATASET = "ealaxi/paysim1"
 

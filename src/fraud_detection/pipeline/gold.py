@@ -31,6 +31,7 @@ import pandera.errors as pa_errors
 import polars as pl
 
 from fraud_detection.config import (
+    FEATURE_PSI_WARN,
     GOLD_FILE,
     GOLD_REPORT,
     SILVER_FILE,
@@ -38,6 +39,7 @@ from fraud_detection.config import (
     SPLIT_TRAIN_FRAC,
     SPLIT_VALID_FRAC,
 )
+from fraud_detection.evaluation import estabilidad_features
 from fraud_detection.schemas import (
     FEATURE_SETS,
     GOLD_BASELINE_COLUMN,
@@ -291,6 +293,8 @@ def run() -> None:
 
     splits = resumen_splits(df)
     comparacion = comparar_tasas(splits)
+    todas_las_features = list(dict.fromkeys(c for cols in FEATURE_SETS.values() for c in cols))
+    estabilidad = estabilidad_features(df, todas_las_features, umbral=FEATURE_PSI_WARN)
     reporte = {
         **conteos,
         "tipos_incluidos": GOLD_TRANSACTION_TYPES,
@@ -298,6 +302,7 @@ def run() -> None:
         "split_fracciones": {"train": SPLIT_TRAIN_FRAC, "valid": SPLIT_VALID_FRAC},
         "splits": splits,
         "comparacion_tasas": comparacion,
+        "estabilidad_features": estabilidad,
         "feature_sets": FEATURE_SETS,
         "columna_linea_de_base": GOLD_BASELINE_COLUMN,
         "target": GOLD_TARGET,
@@ -335,6 +340,14 @@ def run() -> None:
             "[gold]        No comparar precisión ni PR-AUC entre splits. "
             "Ver docs/evaluacion_split.md"
         )
+    if estabilidad["inestables"]:
+        print(
+            f"[gold] AVISO: features que cambian entre splits (PSI >= {FEATURE_PSI_WARN}): "
+            + ", ".join(estabilidad["inestables"])
+        )
+        print("[gold]        Pueden rendir distinto en test. Ver docs/features_destino.md")
+    else:
+        print(f"[gold] Estabilidad: ninguna feature llega a PSI {FEATURE_PSI_WARN} contra train.")
     print(f"[gold] Reporte: {GOLD_REPORT}")
 
 
